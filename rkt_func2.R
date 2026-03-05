@@ -112,7 +112,6 @@ name<-function(landrun,location){
       df_total <- rbind(df_total,TN_result2)
 
     }
-
   }
 
   ##############################
@@ -142,17 +141,43 @@ name<-function(landrun,location){
     arrange(final_stat)
 
 
-  df_total3<-full_join(df_total2,location)|>
+  df_total3<-full_join(df_total2,location,by=c("final_stat"="StationNumber"))|>
    mutate(final_raw_est = if_else(is.na(final_raw_est),"Insufficient Data",final_raw_est),
           final_FDR_est = if_else(is.na(final_FDR_est),"Insufficient Data",final_FDR_est))
   
    
-low_blocks<-low_blocks|>
-        rename(stas=Param,final_stat=Station,final_lvl=lvl)
+  
 
-df_total4<-df_total3|>
-        mutate(test_applied= "Seasonal Mann Kendall")|>
-        left_join(low_blocks,by =c("stas","final_stat","final_lvl"))|>
-        mutate(test_applied =if_else(!is.na(blocks_lt4),"Mann Kendall",test_applied))
-      return(df_total4)
+  
+  # Ensure low_blocks is a tibble with required columns even if empty/NULL
+  low_blocks <- low_blocks %||% tibble(
+    Param       = character(),
+    Station     = character(),
+    lvl         = character(),
+    blocks_lt4  = logical()      # or numeric/logical, match your real type
+  )
+  
+  # Safe rename (skip silently if a column is missing using any_of)
+  low_blocks <- low_blocks %>%
+    rename(
+      stas       = any_of("Param"),
+      final_stat = any_of("Station"),
+      final_lvl  = any_of("lvl")
+    )
+  
+  # If blocks_lt4 might still be missing (e.g., upstream dropped it),
+  # create it as all NA to keep downstream logic stable
+  if (!"blocks_lt4" %in% names(low_blocks)) {
+    low_blocks <- mutate(low_blocks, blocks_lt4 = NA)
+  }
+  
+  df_total4 <- df_total3 %>%
+    mutate(test_applied = "Seasonal Mann Kendall") %>%
+    left_join(low_blocks, by = c("stas", "final_stat", "final_lvl")) %>%
+    mutate(
+      test_applied = if_else(!is.na(blocks_lt4), "Mann Kendall", test_applied)
+    )
+  
+  return(df_total4)
+
 }
